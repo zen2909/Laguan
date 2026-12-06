@@ -28,6 +28,7 @@ Open-source music player for Android and iOS. Plays your own library and your ow
 
 - Flutter stable (3.32 or newer; tested with 3.50)
 - Android SDK for Android builds; Xcode 15+ for iOS
+- JDK 17+ for Android Gradle builds (`JAVA_HOME` must point to a JDK, not a JRE)
 - Android 8+ (API 26), iOS 15+
 
 ## Getting started
