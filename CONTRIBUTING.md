@@ -11,12 +11,9 @@ Thanks for helping. Laguan is a GPL-3.0 music player for local libraries and per
 ## Setup
 
 ```sh
-flutter create . --org com.github.zen2909 --project-name laguan --platforms=android,ios
 flutter pub get
 flutter test
 ```
-
-If `flutter create` rewrites tracked files, restore them with `git checkout -- <file>` and run `flutter pub get` again.
 
 ## Workflow
 

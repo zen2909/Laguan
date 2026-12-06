@@ -32,19 +32,11 @@ Open-source music player for Android and iOS. Plays your own library and your ow
 
 ## Getting started
 
-The repository currently contains the product docs and the Dart app shell. Generate the platform folders once:
+Android and iOS platform folders are already generated.
 
 ```sh
-flutter create . --org com.github.zen2909 --project-name laguan --platforms=android,ios
 flutter pub get
 flutter run
-```
-
-`flutter create` may rewrite `README.md`, `.gitignore`, `analysis_options.yaml`, `pubspec.yaml`, or `lib/main.dart`. If that happens, restore the tracked versions:
-
-```sh
-git checkout -- README.md .gitignore analysis_options.yaml pubspec.yaml lib/main.dart
-flutter pub get
 ```
 
 Run checks:
