@@ -13,19 +13,12 @@ class PlayerHandler extends BaseAudioHandler {
     });
   }
 
-  /// Spike A: one generated tone, looped, so the test needs no user files.
-  Future<void> loadSpikeTone() async {
-    mediaItem.add(
-      const MediaItem(
-        id: 'spike-tone',
-        title: 'Laguan spike tone',
-        artist: 'Generated 220 Hz',
-        album: 'M0',
-        duration: Duration(seconds: 20),
-      ),
-    );
-    await _player.setAsset('assets/audio/spike_tone.wav');
-    await _player.setLoopMode(LoopMode.one);
+  /// Plays a remote or local URL and publishes it as the current media item.
+  Future<void> playUri(Uri uri, MediaItem item) async {
+    mediaItem.add(item);
+    await _player.setAudioSource(AudioSource.uri(uri, tag: item));
+    await _player.setLoopMode(LoopMode.off);
+    await play();
   }
 
   @override
