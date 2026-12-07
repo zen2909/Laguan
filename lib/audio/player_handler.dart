@@ -1,0 +1,57 @@
+import 'package:audio_service/audio_service.dart';
+import 'package:just_audio/just_audio.dart';
+
+/// Owns the single audio player. UI and platform callbacks only talk to this.
+class PlayerHandler extends BaseAudioHandler {
+  // Lazy so widget tests can build a subclass without the audio plugin.
+  late final AudioPlayer _player = AudioPlayer();
+
+  PlayerHandler() {
+    _player.playbackEventStream.map(_toPlaybackState).pipe(playbackState);
+    _player.processingStateStream.listen((state) {
+      if (state == ProcessingState.completed) _player.pause();
+    });
+  }
+
+  /// Spike A: one generated tone, looped, so the test needs no user files.
+  Future<void> loadSpikeTone() async {
+    mediaItem.add(
+      const MediaItem(
+        id: 'spike-tone',
+        title: 'Laguan spike tone',
+        artist: 'Generated 220 Hz',
+        album: 'M0',
+        duration: Duration(seconds: 20),
+      ),
+    );
+    await _player.setAsset('assets/audio/spike_tone.wav');
+    await _player.setLoopMode(LoopMode.one);
+  }
+
+  @override
+  Future<void> play() => _player.play();
+
+  @override
+  Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
+
+  PlaybackState _toPlaybackState(PlaybackEvent event) => PlaybackState(
+    controls: [if (_player.playing) MediaControl.pause else MediaControl.play],
+    systemActions: const {MediaAction.seek},
+    androidCompactActionIndices: const [0],
+    processingState: switch (_player.processingState) {
+      ProcessingState.idle => AudioProcessingState.idle,
+      ProcessingState.loading => AudioProcessingState.loading,
+      ProcessingState.buffering => AudioProcessingState.buffering,
+      ProcessingState.ready => AudioProcessingState.ready,
+      ProcessingState.completed => AudioProcessingState.completed,
+    },
+    playing: _player.playing,
+    updatePosition: _player.position,
+    bufferedPosition: _player.bufferedPosition,
+    speed: _player.speed,
+    queueIndex: event.currentIndex,
+  );
+}
