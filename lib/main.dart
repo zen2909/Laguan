@@ -113,18 +113,23 @@ class _SubsonicSpikePageState extends State<SubsonicSpikePage> {
   Future<void> _play(Song song) async {
     final client = _client;
     if (client == null) return;
-    await widget.player.playUri(
-      client.streamUrl(song.id),
-      MediaItem(
-        id: song.id,
-        title: song.title,
-        artist: song.artist,
-        album: song.album,
-        duration: song.duration,
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _status = 'Playing ${song.title}');
+    try {
+      await widget.player.playUri(
+        client.streamUrl(song.id),
+        MediaItem(
+          id: song.id,
+          title: song.title,
+          artist: song.artist,
+          album: song.album,
+          duration: song.duration,
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _status = 'Playing ${song.title}');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _status = 'Playback failed: $error');
+    }
   }
 
   @override

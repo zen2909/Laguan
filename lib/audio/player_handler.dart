@@ -21,6 +21,13 @@ class PlayerHandler extends BaseAudioHandler {
     await play();
   }
 
+  /// Swiping the app from recents stops playback and removes the notification.
+  @override
+  Future<void> onTaskRemoved() async {
+    await _player.stop();
+    await super.onTaskRemoved();
+  }
+
   @override
   Future<void> play() => _player.play();
 
