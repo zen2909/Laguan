@@ -6,21 +6,21 @@ Issue-sized tasks derived from [PRD.md](../PRD.md). When `gh` is installed and a
 
 ## M0 — Foundation and spikes (2 weeks)
 
-- [ ] Install Flutter stable, Android SDK, and a physical Android test device
-- [ ] Generate platform folders: `flutter create . --org com.github.zen2909 --project-name laguan --platforms=android,ios`
-- [ ] CI green on GitHub (format, analyze, test)
+- [x] Install Flutter stable, Android SDK, and a physical Android test device
+- [x] Generate platform folders: `flutter create . --org com.github.zen2909 --project-name laguan --platforms=android,ios`
+- [x] CI green on GitHub (format, analyze, test)
 - [ ] Spike: `audio_service` background playback
   - [ ] 60 minutes with screen off
   - [ ] Lock-screen controls and artwork
   - [ ] Bluetooth disconnect pauses playback
   - [ ] Incoming call pauses and resumes
-  - [ ] App swiped from recents keeps playing (Android)
+  - [x] App swiped from recents stops playback (decision changed from "keeps playing")
 - [ ] Spike: Subsonic against Navidrome
-  - [ ] Connect with URL + credentials
+  - [x] Connect with URL + credentials
   - [ ] Browse artists, albums, tracks
-  - [ ] Stream a track
+  - [x] Stream a track
   - [ ] Handle server offline without freezing
-- [ ] Record spike results in `docs/spikes/`
+- [x] Record spike results in `docs/spikes/`
 - [ ] Create GitHub Issues from this backlog
 
 ## M1 — Local player (8 weeks, v0.1)
