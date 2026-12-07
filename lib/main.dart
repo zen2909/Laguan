@@ -3,6 +3,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'audio/player_handler.dart';
+import 'library/local_library.dart';
 import 'sources/subsonic_client.dart';
 
 late final PlayerHandler playerHandler;
@@ -45,8 +46,176 @@ class LaguanApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: SubsonicSpikePage(player: player),
+      home: LibraryPage(player: player),
     );
+  }
+}
+
+/// M1: local music from the device's MediaStore.
+class LibraryPage extends StatefulWidget {
+  const LibraryPage({super.key, required this.player});
+
+  final PlayerHandler player;
+
+  @override
+  State<LibraryPage> createState() => _LibraryPageState();
+}
+
+class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
+  final _library = LocalLibrary();
+  LibraryPermission _permission = LibraryPermission.denied;
+  List<Track> _tracks = const [];
+  bool _loading = true;
+  String? _playingId;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The user may have granted access in the system settings.
+    if (state == AppLifecycleState.resumed &&
+        _permission != LibraryPermission.granted) {
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    if (!await _library.hasPermission()) {
+      if (!mounted) return;
+      setState(() {
+        _permission = LibraryPermission.denied;
+        _loading = false;
+      });
+      return;
+    }
+    final tracks = await _library.songs();
+    if (!mounted) return;
+    setState(() {
+      _permission = LibraryPermission.granted;
+      _tracks = tracks;
+      _loading = false;
+    });
+  }
+
+  Future<void> _request() async {
+    final result = await _library.requestPermission();
+    if (!mounted) return;
+    if (result == LibraryPermission.granted) {
+      await _load();
+    } else {
+      setState(() => _permission = result);
+    }
+  }
+
+  Future<void> _play(Track track) async {
+    try {
+      await widget.player.playUri(
+        track.uri,
+        MediaItem(
+          id: track.id,
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          duration: track.duration,
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _playingId = track.id);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Playback failed: $error')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Laguan'),
+        actions: [
+          IconButton(
+            tooltip: 'Server (spike)',
+            icon: const Icon(Icons.dns),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SubsonicSpikePage(player: widget.player),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    final theme = Theme.of(context);
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_permission != LibraryPermission.granted) {
+      final blocked = _permission == LibraryPermission.permanentlyDenied;
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.library_music, size: 48),
+              const SizedBox(height: 16),
+              Text(
+                blocked
+                    ? 'Access is blocked. Enable music permission in the app settings.'
+                    : 'Laguan needs access to the audio files on this device.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyLarge,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: blocked ? _library.openSettings : _request,
+                child: Text(blocked ? 'Open settings' : 'Allow access'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_tracks.isEmpty) {
+      return const Center(child: Text('No music found on this device.'));
+    }
+    return ListView.builder(
+      itemCount: _tracks.length,
+      itemBuilder: (context, index) {
+        final track = _tracks[index];
+        return ListTile(
+          leading: Icon(
+            track.id == _playingId ? Icons.graphic_eq : Icons.audiotrack,
+          ),
+          title: Text(track.title),
+          subtitle: Text('${track.artist} - ${track.album}'),
+          trailing: Text(_format(track.duration)),
+          onTap: () => _play(track),
+        );
+      },
+    );
+  }
+
+  static String _format(Duration d) {
+    final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
   }
 }
 
