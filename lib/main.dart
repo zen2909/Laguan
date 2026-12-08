@@ -73,6 +73,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   final _library = LocalLibrary();
   LibraryPermission _permission = LibraryPermission.denied;
   List<Track> _tracks = const [];
+  String? _folder;
   bool _loading = true;
   String? _playingId;
   StreamSubscription<MediaItem?>? _currentItem;
@@ -115,10 +116,12 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       return;
     }
     final tracks = await _library.songs();
+    final folder = await _library.folder();
     if (!mounted) return;
     setState(() {
       _permission = LibraryPermission.granted;
       _tracks = tracks;
+      _folder = folder;
       _loading = false;
     });
   }
@@ -131,6 +134,26 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     } else {
       setState(() => _permission = result);
     }
+  }
+
+  Future<void> _pickFolder() async {
+    final folder = await _library.pickFolder();
+    if (!mounted) return;
+    if (folder == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pick a folder on internal storage for now.'),
+        ),
+      );
+      return;
+    }
+    if (folder.isEmpty) return;
+    await _load();
+  }
+
+  Future<void> _clearFolder() async {
+    await _library.clearFolder();
+    await _load();
   }
 
   Future<void> _play(List<Track> tracks, int index) async {
@@ -168,6 +191,25 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       appBar: AppBar(
         title: const Text('Laguan'),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Music folder',
+            icon: const Icon(Icons.folder_open),
+            onSelected: (value) {
+              if (value == 'pick') {
+                _pickFolder();
+              } else {
+                _clearFolder();
+              }
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(value: 'pick', child: Text('Choose folder')),
+              PopupMenuItem(
+                value: 'all',
+                enabled: _folder != null,
+                child: const Text('Use whole library'),
+              ),
+            ],
+          ),
           IconButton(
             tooltip: 'Server (spike)',
             icon: const Icon(Icons.dns),
@@ -214,22 +256,42 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       );
     }
     if (_tracks.isEmpty) {
-      return const Center(child: Text('No music found on this device.'));
+      return Center(
+        child: Text(
+          _folder == null
+              ? 'No music found on this device.'
+              : 'No music found in this folder.',
+        ),
+      );
     }
-    return ListView.builder(
-      itemCount: _tracks.length,
-      itemBuilder: (context, index) {
-        final track = _tracks[index];
-        return ListTile(
-          leading: Icon(
-            track.id == _playingId ? Icons.graphic_eq : Icons.audiotrack,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Text(
+            '${_tracks.length} songs - ${folderLabel(_folder)}',
+            style: theme.textTheme.bodySmall,
           ),
-          title: Text(track.title),
-          subtitle: Text('${track.artist} - ${track.album}'),
-          trailing: Text(formatDuration(track.duration)),
-          onTap: () => _play(_tracks, index),
-        );
-      },
+        ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: _tracks.length,
+            itemBuilder: (context, index) {
+              final track = _tracks[index];
+              return ListTile(
+                leading: Icon(
+                  track.id == _playingId ? Icons.graphic_eq : Icons.audiotrack,
+                ),
+                title: Text(track.title),
+                subtitle: Text('${track.artist} - ${track.album}'),
+                trailing: Text(formatDuration(track.duration)),
+                onTap: () => _play(_tracks, index),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

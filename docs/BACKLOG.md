@@ -26,11 +26,21 @@ Issue-sized tasks derived from [PRD.md](../PRD.md). When `gh` is installed and a
 ## M1 — Local player (8 weeks, v0.1)
 
 - [ ] FR-01 Local scan: Android MediaStore + SAF folder picker
+  - [x] MediaStore query and audio permission (Android 13+)
+  - [ ] SAF folder picker with a persisted folder
+  - [ ] 10.000 track scan under 30 s, corrupt files skipped
 - [ ] FR-02 iOS import: document picker + security-scoped bookmarks
 - [ ] FR-03 Metadata and artwork: embedded tags, folder fallback
 - [ ] FR-04 Search, filter, sort
 - [ ] FR-05 Playback: queue, shuffle, repeat, seek, gapless, sleep timer
+  - [x] Queue with next, previous and seek
+  - [ ] Shuffle and repeat
+  - [ ] Gapless
+  - [ ] Sleep timer
+  - [ ] Queue and position restored after the app is killed
 - [ ] FR-06 Background, lock screen, Bluetooth, audio focus
+  - [x] Foreground service, media notification, stop on task removal
+  - [ ] 60 minutes screen off, Bluetooth disconnect, incoming call on device
 - [ ] FR-07 Playlists and favorites
 - [ ] FR-08 M3U import/export
 - [ ] FR-13 Backup and restore

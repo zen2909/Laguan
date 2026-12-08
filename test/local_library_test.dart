@@ -32,4 +32,11 @@ void main() {
     expect(track.album, '');
     expect(track.duration, Duration.zero);
   });
+
+  test('folderLabel names the selected folder', () {
+    expect(folderLabel('/storage/emulated/0/Music'), 'Music');
+    expect(folderLabel('/storage/emulated/0'), 'All music');
+    expect(folderLabel(null), 'All music');
+    expect(folderLabel(''), 'All music');
+  });
 }

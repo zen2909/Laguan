@@ -1,11 +1,14 @@
 package com.github.zen2909.laguan
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
@@ -16,6 +19,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : AudioServiceActivity() {
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingFolderResult: MethodChannel.Result? = null
 
     private val audioPermission: String
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -47,6 +51,12 @@ class MainActivity : AudioServiceActivity() {
                             result.success(querySongs())
                         }
                     }
+                    "pickFolder" -> pickFolder(result)
+                    "folder" -> result.success(folderPrefix())
+                    "clearFolder" -> {
+                        prefs().edit().remove(KEY_FOLDER).apply()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -72,6 +82,63 @@ class MainActivity : AudioServiceActivity() {
         )
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_FOLDER_REQUEST) return
+        val result = pendingFolderResult ?: return
+        pendingFolderResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success("")
+            return
+        }
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        } catch (error: SecurityException) {
+            result.error("permission", error.message, null)
+            return
+        }
+        val prefix = pathPrefixFor(uri)
+        if (prefix == null) {
+            result.success(null)
+            return
+        }
+        prefs().edit().putString(KEY_FOLDER, prefix).apply()
+        result.success(prefix)
+    }
+
+    private fun pickFolder(result: MethodChannel.Result) {
+        if (pendingFolderResult != null) {
+            result.error("busy", "A folder picker is already open", null)
+            return
+        }
+        pendingFolderResult = result
+        startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            ),
+            PICK_FOLDER_REQUEST,
+        )
+    }
+
+    // Only primary shared storage maps onto a MediaStore DATA prefix.
+    // shortcut: SD cards and other volumes need a SAF tree walk to be indexed.
+    private fun pathPrefixFor(treeUri: Uri): String? {
+        val documentId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parts = documentId.split(':', limit = 2)
+        if (parts.size != 2 || parts[0] != "primary") return null
+        val relative = parts[1].trim('/')
+        return if (relative.isEmpty()) "/storage/emulated/0" else "/storage/emulated/0/$relative"
+    }
+
+    private fun prefs() = getSharedPreferences("laguan", Context.MODE_PRIVATE)
+
+    private fun folderPrefix(): String? = prefs().getString(KEY_FOLDER, null)
+
     private fun hasAudioPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, audioPermission) ==
             PackageManager.PERMISSION_GRANTED
@@ -95,11 +162,17 @@ class MainActivity : AudioServiceActivity() {
             MediaStore.Audio.Media.DURATION,
         )
         val songs = mutableListOf<Map<String, Any>>()
+        var selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val selectionArgs = mutableListOf<String>()
+        folderPrefix()?.let { prefix ->
+            selection += " AND ${MediaStore.Audio.Media.DATA} LIKE ?"
+            selectionArgs.add("$prefix/%")
+        }
         contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             projection,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
-            null,
+            selection,
+            selectionArgs.toTypedArray(),
             "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC",
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -132,5 +205,7 @@ class MainActivity : AudioServiceActivity() {
     private companion object {
         const val CHANNEL = "com.github.zen2909.laguan/media_store"
         const val REQUEST_CODE = 4301
+        const val PICK_FOLDER_REQUEST = 4302
+        const val KEY_FOLDER = "music_folder_path"
     }
 }
