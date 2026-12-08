@@ -1,25 +1,61 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
+/// A playable entry: where the bytes come from plus what the UI and the
+/// notification show.
+class QueueEntry {
+  const QueueEntry({required this.uri, required this.item});
+
+  final Uri uri;
+  final MediaItem item;
+}
+
+/// Controls offered for a given playback position.
+List<MediaControl> playbackControls({
+  required bool playing,
+  required bool hasPrevious,
+  required bool hasNext,
+}) => [
+  if (hasPrevious) MediaControl.skipToPrevious,
+  playing ? MediaControl.pause : MediaControl.play,
+  if (hasNext) MediaControl.skipToNext,
+];
+
 /// Owns the single audio player. UI and platform callbacks only talk to this.
 class PlayerHandler extends BaseAudioHandler {
   // Lazy so widget tests can build a subclass without the audio plugin.
   late final AudioPlayer _player = AudioPlayer();
+  List<QueueEntry> _entries = const [];
 
   PlayerHandler() {
     _player.playbackEventStream.map(_toPlaybackState).pipe(playbackState);
     _player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) _player.pause();
     });
+    _player.currentIndexStream.listen((index) {
+      if (index == null || index >= _entries.length) return;
+      mediaItem.add(_entries[index].item);
+    });
   }
 
-  /// Plays a remote or local URL and publishes it as the current media item.
-  Future<void> playUri(Uri uri, MediaItem item) async {
-    mediaItem.add(item);
-    await _player.setAudioSource(AudioSource.uri(uri, tag: item));
-    await _player.setLoopMode(LoopMode.off);
+  Stream<Duration> get positionStream => _player.positionStream;
+  Stream<Duration?> get durationStream => _player.durationStream;
+  Stream<MediaItem?> get mediaItemStream => mediaItem.stream;
+  bool get hasNext => _player.hasNext;
+  bool get hasPrevious => _player.hasPrevious;
+
+  /// Replaces the queue and starts playing at [index].
+  Future<void> playQueue(List<QueueEntry> entries, {int index = 0}) async {
+    _entries = entries;
+    queue.add([for (final entry in entries) entry.item]);
+    await _player.setAudioSources([
+      for (final entry in entries) AudioSource.uri(entry.uri, tag: entry.item),
+    ], initialIndex: index);
     await play();
   }
+
+  Future<void> playUri(Uri uri, MediaItem item) =>
+      playQueue([QueueEntry(uri: uri, item: item)]);
 
   /// Swiping the app from recents stops playback and removes the notification.
   @override
@@ -37,21 +73,36 @@ class PlayerHandler extends BaseAudioHandler {
   @override
   Future<void> seek(Duration position) => _player.seek(position);
 
-  PlaybackState _toPlaybackState(PlaybackEvent event) => PlaybackState(
-    controls: [if (_player.playing) MediaControl.pause else MediaControl.play],
-    systemActions: const {MediaAction.seek},
-    androidCompactActionIndices: const [0],
-    processingState: switch (_player.processingState) {
-      ProcessingState.idle => AudioProcessingState.idle,
-      ProcessingState.loading => AudioProcessingState.loading,
-      ProcessingState.buffering => AudioProcessingState.buffering,
-      ProcessingState.ready => AudioProcessingState.ready,
-      ProcessingState.completed => AudioProcessingState.completed,
-    },
-    playing: _player.playing,
-    updatePosition: _player.position,
-    bufferedPosition: _player.bufferedPosition,
-    speed: _player.speed,
-    queueIndex: event.currentIndex,
-  );
+  @override
+  Future<void> skipToNext() => _player.seekToNext();
+
+  @override
+  Future<void> skipToPrevious() => _player.seekToPrevious();
+
+  PlaybackState _toPlaybackState(PlaybackEvent event) {
+    final controls = playbackControls(
+      playing: _player.playing,
+      hasPrevious: _player.hasPrevious,
+      hasNext: _player.hasNext,
+    );
+    return PlaybackState(
+      controls: controls,
+      systemActions: const {MediaAction.seek},
+      androidCompactActionIndices: [
+        for (var i = 0; i < controls.length; i++) i,
+      ],
+      processingState: switch (_player.processingState) {
+        ProcessingState.idle => AudioProcessingState.idle,
+        ProcessingState.loading => AudioProcessingState.loading,
+        ProcessingState.buffering => AudioProcessingState.buffering,
+        ProcessingState.ready => AudioProcessingState.ready,
+        ProcessingState.completed => AudioProcessingState.completed,
+      },
+      playing: _player.playing,
+      updatePosition: _player.position,
+      bufferedPosition: _player.bufferedPosition,
+      speed: _player.speed,
+      queueIndex: event.currentIndex,
+    );
+  }
 }

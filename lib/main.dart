@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +9,12 @@ import 'library/local_library.dart';
 import 'sources/subsonic_client.dart';
 
 late final PlayerHandler playerHandler;
+
+String formatDuration(Duration d) {
+  final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+  final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+  return '$minutes:$seconds';
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,16 +75,22 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   List<Track> _tracks = const [];
   bool _loading = true;
   String? _playingId;
+  StreamSubscription<MediaItem?>? _currentItem;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _currentItem = widget.player.mediaItemStream.listen((item) {
+      if (!mounted) return;
+      setState(() => _playingId = item?.id);
+    });
     _load();
   }
 
   @override
   void dispose() {
+    _currentItem?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -119,20 +133,27 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _play(Track track) async {
+  Future<void> _play(List<Track> tracks, int index) async {
     try {
-      await widget.player.playUri(
-        track.uri,
-        MediaItem(
-          id: track.id,
-          title: track.title,
-          artist: track.artist,
-          album: track.album,
-          duration: track.duration,
+      await widget.player.playQueue([
+        for (final track in tracks)
+          QueueEntry(
+            uri: track.uri,
+            item: MediaItem(
+              id: track.id,
+              title: track.title,
+              artist: track.artist,
+              album: track.album,
+              duration: track.duration,
+            ),
+          ),
+      ], index: index);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => NowPlayingPage(player: widget.player),
         ),
       );
-      if (!mounted) return;
-      setState(() => _playingId = track.id);
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -205,17 +226,138 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           ),
           title: Text(track.title),
           subtitle: Text('${track.artist} - ${track.album}'),
-          trailing: Text(_format(track.duration)),
-          onTap: () => _play(track),
+          trailing: Text(formatDuration(track.duration)),
+          onTap: () => _play(_tracks, index),
         );
       },
     );
   }
+}
 
-  static String _format(Duration d) {
-    final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
+/// M1: full-screen player for the current queue.
+class NowPlayingPage extends StatefulWidget {
+  const NowPlayingPage({super.key, required this.player});
+
+  final PlayerHandler player;
+
+  @override
+  State<NowPlayingPage> createState() => _NowPlayingPageState();
+}
+
+class _NowPlayingPageState extends State<NowPlayingPage> {
+  double? _dragMs;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Now playing')),
+      body: StreamBuilder<MediaItem?>(
+        stream: widget.player.mediaItemStream,
+        builder: (context, itemSnapshot) {
+          final item = itemSnapshot.data;
+          return StreamBuilder<PlaybackState>(
+            stream: widget.player.playbackState,
+            builder: (context, stateSnapshot) {
+              final playing = stateSnapshot.data?.playing ?? false;
+              return Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    const Spacer(),
+                    const Icon(Icons.album, size: 120),
+                    const SizedBox(height: 24),
+                    Text(
+                      item?.title ?? 'Nothing playing',
+                      style: theme.textTheme.headlineSmall,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      item == null ? '' : '${item.artist} - ${item.album}',
+                      style: theme.textTheme.bodyLarge,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 24),
+                    _seek(item),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          iconSize: 40,
+                          tooltip: 'Previous',
+                          onPressed: widget.player.hasPrevious
+                              ? widget.player.skipToPrevious
+                              : null,
+                          icon: const Icon(Icons.skip_previous),
+                        ),
+                        IconButton(
+                          iconSize: 72,
+                          tooltip: playing ? 'Pause' : 'Play',
+                          onPressed: playing
+                              ? widget.player.pause
+                              : widget.player.play,
+                          icon: Icon(
+                            playing
+                                ? Icons.pause_circle_filled
+                                : Icons.play_circle_filled,
+                          ),
+                        ),
+                        IconButton(
+                          iconSize: 40,
+                          tooltip: 'Next',
+                          onPressed: widget.player.hasNext
+                              ? widget.player.skipToNext
+                              : null,
+                          icon: const Icon(Icons.skip_next),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _seek(MediaItem? item) {
+    final totalMs = (item?.duration ?? Duration.zero).inMilliseconds.toDouble();
+    return StreamBuilder<Duration>(
+      stream: widget.player.positionStream,
+      builder: (context, snapshot) {
+        final positionMs = (snapshot.data ?? Duration.zero).inMilliseconds
+            .toDouble();
+        final value = (_dragMs ?? positionMs).clamp(0.0, totalMs);
+        return Column(
+          children: [
+            Slider(
+              value: totalMs <= 0 ? 0 : value,
+              max: totalMs <= 0 ? 1 : totalMs,
+              onChanged: totalMs <= 0
+                  ? null
+                  : (drag) => setState(() => _dragMs = drag),
+              onChangeEnd: totalMs <= 0
+                  ? null
+                  : (drag) {
+                      widget.player.seek(Duration(milliseconds: drag.round()));
+                      setState(() => _dragMs = null);
+                    },
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(formatDuration(Duration(milliseconds: value.round()))),
+                Text(formatDuration(Duration(milliseconds: totalMs.round()))),
+              ],
+            ),
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -348,17 +490,11 @@ class _SubsonicSpikePageState extends State<SubsonicSpikePage> {
               leading: const Icon(Icons.audiotrack),
               title: Text(song.title),
               subtitle: Text('${song.artist} - ${song.album}'),
-              trailing: Text(_format(song.duration)),
+              trailing: Text(formatDuration(song.duration)),
               onTap: () => _play(song),
             ),
         ],
       ),
     );
-  }
-
-  static String _format(Duration d) {
-    final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
   }
 }
