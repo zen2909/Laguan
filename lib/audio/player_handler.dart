@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -24,7 +26,8 @@ List<MediaControl> playbackControls({
 /// Owns the single audio player. UI and platform callbacks only talk to this.
 class PlayerHandler extends BaseAudioHandler {
   // Lazy so widget tests can build a subclass without the audio plugin.
-  late final AudioPlayer _player = AudioPlayer();
+  // Corrupt tracks skip to the next one instead of stopping the queue.
+  late final AudioPlayer _player = AudioPlayer(maxSkipsOnError: 3);
   List<QueueEntry> _entries = const [];
 
   PlayerHandler() {
@@ -51,7 +54,8 @@ class PlayerHandler extends BaseAudioHandler {
     await _player.setAudioSources([
       for (final entry in entries) AudioSource.uri(entry.uri, tag: entry.item),
     ], initialIndex: index);
-    await play();
+    // play() completes only when playback stops, so do not block the caller.
+    unawaited(play());
   }
 
   Future<void> playUri(Uri uri, MediaItem item) =>
