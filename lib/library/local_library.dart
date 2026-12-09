@@ -10,6 +10,9 @@ class Track {
     required this.albumId,
     required this.duration,
     required this.uri,
+    this.year = 0,
+    this.trackNumber = 0,
+    this.path = '',
   });
 
   factory Track.fromMap(Map<Object?, Object?> map) => Track(
@@ -20,6 +23,9 @@ class Track {
     albumId: map['albumId'] as String? ?? '',
     duration: Duration(milliseconds: (map['durationMs'] as num?)?.toInt() ?? 0),
     uri: Uri.parse(map['uri'] as String),
+    year: (map['year'] as num?)?.toInt() ?? 0,
+    trackNumber: (map['track'] as num?)?.toInt() ?? 0,
+    path: map['path'] as String? ?? '',
   );
 
   final String id;
@@ -29,7 +35,65 @@ class Track {
   final String albumId;
   final Duration duration;
   final Uri uri;
+  final int year;
+  final int trackNumber;
+  final String path;
+
+  String get artistLabel => artist.isEmpty ? 'Unknown artist' : artist;
+
+  /// Embedded album tag first, then the containing folder (FR-03).
+  String get albumLabel {
+    if (album.isNotEmpty) return album;
+    final folder = folderName(path);
+    return folder.isEmpty ? 'Unknown album' : folder;
+  }
 }
+
+/// Folder containing a MediaStore path, or an empty string.
+String folderName(String path) {
+  final slash = path.lastIndexOf('/');
+  if (slash <= 0) return '';
+  final parts = path
+      .substring(0, slash)
+      .split('/')
+      .where((part) => part.isNotEmpty);
+  return parts.isEmpty ? '' : parts.last;
+}
+
+enum TrackSort { title, artist, album, year }
+
+/// Filters the library by [query] across title, artist and album, then sorts.
+List<Track> refineTracks(
+  List<Track> tracks, {
+  String query = '',
+  TrackSort sort = TrackSort.title,
+}) {
+  final needle = query.trim().toLowerCase();
+  final matches = needle.isEmpty
+      ? [...tracks]
+      : [
+          for (final track in tracks)
+            if (track.title.toLowerCase().contains(needle) ||
+                track.artistLabel.toLowerCase().contains(needle) ||
+                track.albumLabel.toLowerCase().contains(needle))
+              track,
+        ];
+  int compare(Track a, Track b) => switch (sort) {
+    TrackSort.title => _compareText(a.title, b.title),
+    TrackSort.artist => _compareText(a.artistLabel, b.artistLabel),
+    TrackSort.album => _compareText(a.albumLabel, b.albumLabel),
+    TrackSort.year => a.year.compareTo(b.year),
+  };
+  matches.sort((a, b) {
+    final order = compare(a, b);
+    // Title breaks ties so the list stays stable while scrolling.
+    return order != 0 ? order : _compareText(a.title, b.title);
+  });
+  return matches;
+}
+
+int _compareText(String a, String b) =>
+    a.toLowerCase().compareTo(b.toLowerCase());
 
 enum LibraryPermission { granted, denied, permanentlyDenied }
 
@@ -76,4 +140,15 @@ class LocalLibrary {
         const [];
     return rows.map(Track.fromMap).toList();
   }
+
+  /// Embedded artwork as PNG bytes, or null when the file has none.
+  static Future<Uint8List?> artwork({
+    required String id,
+    required String albumId,
+    required int size,
+  }) => _channel.invokeMethod<Uint8List>('artwork', {
+    'id': id,
+    'albumId': albumId,
+    'size': size,
+  });
 }

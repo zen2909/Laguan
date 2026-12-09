@@ -6,16 +6,20 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Size
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 
 class MainActivity : AudioServiceActivity() {
     private var pendingPermissionResult: MethodChannel.Result? = null
@@ -57,6 +61,7 @@ class MainActivity : AudioServiceActivity() {
                         prefs().edit().remove(KEY_FOLDER).apply()
                         result.success(null)
                     }
+                    "artwork" -> loadArtwork(call, result)
                     else -> result.notImplemented()
                 }
             }
@@ -139,6 +144,43 @@ class MainActivity : AudioServiceActivity() {
 
     private fun folderPrefix(): String? = prefs().getString(KEY_FOLDER, null)
 
+    private fun loadArtwork(call: MethodCall, result: MethodChannel.Result) {
+        val id = call.argument<String>("id")
+        if (id == null) {
+            result.success(null)
+            return
+        }
+        val albumId = call.argument<String>("albumId")
+        val size = call.argument<Int>("size") ?: 256
+        val resolver = applicationContext.contentResolver
+        // Decoding must stay off the UI thread.
+        Thread {
+            val bytes = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val song = ContentUris.withAppendedId(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id.toLong(),
+                    )
+                    val bitmap = resolver.loadThumbnail(song, Size(size, size), null)
+                    ByteArrayOutputStream().use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        out.toByteArray()
+                    }
+                } else if (albumId != null) {
+                    // shortcut: the albumart provider is empty on API 29+, so this
+                    // branch only serves Android 8 and 9.
+                    val art = ContentUris.withAppendedId(ALBUM_ART_URI, albumId.toLong())
+                    resolver.openInputStream(art)?.use { it.readBytes() }
+                } else {
+                    null
+                }
+            } catch (error: Exception) {
+                null
+            }
+            runOnUiThread { result.success(bytes) }
+        }.start()
+    }
+
     private fun hasAudioPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, audioPermission) ==
             PackageManager.PERMISSION_GRANTED
@@ -160,6 +202,9 @@ class MainActivity : AudioServiceActivity() {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.DATA,
         )
         val songs = mutableListOf<Map<String, Any>>()
         var selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
@@ -181,6 +226,9 @@ class MainActivity : AudioServiceActivity() {
             val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val albumIdColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val yearColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
+            val trackColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+            val pathColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
                 songs.add(
@@ -191,6 +239,9 @@ class MainActivity : AudioServiceActivity() {
                         "album" to (cursor.getString(albumColumn) ?: ""),
                         "albumId" to cursor.getLong(albumIdColumn).toString(),
                         "durationMs" to cursor.getLong(durationColumn),
+                        "year" to cursor.getInt(yearColumn),
+                        "track" to cursor.getInt(trackColumn),
+                        "path" to (cursor.getString(pathColumn) ?: ""),
                         "uri" to ContentUris.withAppendedId(
                             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                             id,
@@ -207,5 +258,6 @@ class MainActivity : AudioServiceActivity() {
         const val REQUEST_CODE = 4301
         const val PICK_FOLDER_REQUEST = 4302
         const val KEY_FOLDER = "music_folder_path"
+        val ALBUM_ART_URI: Uri = Uri.parse("content://media/external/audio/albumart")
     }
 }

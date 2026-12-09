@@ -39,4 +39,73 @@ void main() {
     expect(folderLabel(null), 'All music');
     expect(folderLabel(''), 'All music');
   });
+
+  test('Track reads year, track number and path', () {
+    final track = Track.fromMap({
+      'id': '5',
+      'durationMs': 0,
+      'uri': 'content://media/external/audio/media/5',
+      'year': 1998,
+      'track': 4,
+      'path': '/storage/emulated/0/Music/Album/song.mp3',
+    });
+
+    expect(track.year, 1998);
+    expect(track.trackNumber, 4);
+    expect(track.path, '/storage/emulated/0/Music/Album/song.mp3');
+    expect(track.albumLabel, 'Album');
+    expect(track.artistLabel, 'Unknown artist');
+  });
+
+  test('folderName survives a path without folders', () {
+    expect(folderName('/storage/emulated/0/Music/Album/song.mp3'), 'Album');
+    expect(folderName('song.mp3'), '');
+    expect(folderName(''), '');
+  });
+
+  Track track(
+    String id, {
+    String title = '',
+    String artist = '',
+    String album = '',
+    int year = 0,
+    String path = '',
+  }) => Track.fromMap({
+    'id': id,
+    'title': title,
+    'artist': artist,
+    'album': album,
+    'year': year,
+    'path': path,
+    'durationMs': 0,
+    'uri': 'content://media/external/audio/media/$id',
+  });
+
+  test('refineTracks matches title, artist and album ignoring case', () {
+    final tracks = [
+      track('1', title: 'Low Tone', artist: 'Adele', album: '19'),
+      track('2', title: 'Night Drive', artist: 'Band', album: 'Midnight'),
+    ];
+
+    expect(refineTracks(tracks, query: 'low').map((t) => t.id), ['1']);
+    expect(refineTracks(tracks, query: 'ADELE').map((t) => t.id), ['1']);
+    expect(refineTracks(tracks, query: 'midnight').map((t) => t.id), ['2']);
+    expect(refineTracks(tracks, query: '  ').map((t) => t.id), ['1', '2']);
+  });
+
+  test('refineTracks sorts by title, artist, album and year', () {
+    final tracks = [
+      track('1', title: 'Beta', artist: 'Zed', album: 'Second', year: 2001),
+      track('2', title: 'Alpha', artist: 'Amy', album: 'First', year: 1999),
+      track('3', title: 'Gamma', artist: 'Mia', album: 'Third', year: 2005),
+    ];
+
+    List<String> ids(TrackSort sort) =>
+        refineTracks(tracks, sort: sort).map((t) => t.id).toList();
+
+    expect(ids(TrackSort.title), ['2', '1', '3']);
+    expect(ids(TrackSort.artist), ['2', '3', '1']);
+    expect(ids(TrackSort.album), ['2', '1', '3']);
+    expect(ids(TrackSort.year), ['2', '1', '3']);
+  });
 }

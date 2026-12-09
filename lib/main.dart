@@ -5,6 +5,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'audio/player_handler.dart';
+import 'library/album_art.dart';
 import 'library/local_library.dart';
 import 'sources/subsonic_client.dart';
 
@@ -74,6 +75,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   LibraryPermission _permission = LibraryPermission.denied;
   List<Track> _tracks = const [];
   String? _folder;
+  String _query = '';
+  TrackSort _sort = TrackSort.title;
   bool _loading = true;
   String? _playingId;
   StreamSubscription<MediaItem?>? _currentItem;
@@ -165,9 +168,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             item: MediaItem(
               id: track.id,
               title: track.title,
-              artist: track.artist,
-              album: track.album,
+              artist: track.artistLabel,
+              album: track.albumLabel,
               duration: track.duration,
+              extras: {'albumId': track.albumId},
             ),
           ),
       ], index: index);
@@ -191,6 +195,22 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       appBar: AppBar(
         title: const Text('Laguan'),
         actions: [
+          PopupMenuButton<TrackSort>(
+            tooltip: 'Sort',
+            icon: const Icon(Icons.sort),
+            initialValue: _sort,
+            onSelected: (value) => setState(() => _sort = value),
+            itemBuilder: (context) => [
+              for (final sort in TrackSort.values)
+                CheckedPopupMenuItem(
+                  value: sort,
+                  checked: sort == _sort,
+                  child: Text(
+                    sort.name[0].toUpperCase() + sort.name.substring(1),
+                  ),
+                ),
+            ],
+          ),
           PopupMenuButton<String>(
             tooltip: 'Music folder',
             icon: const Icon(Icons.folder_open),
@@ -264,32 +284,50 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         ),
       );
     }
+    final visible = refineTracks(_tracks, query: _query, sort: _sort);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: TextField(
+            decoration: const InputDecoration(
+              hintText: 'Search title, artist or album',
+              prefixIcon: Icon(Icons.search),
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (value) => setState(() => _query = value),
+          ),
+        ),
+        Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: Text(
-            '${_tracks.length} songs - ${folderLabel(_folder)}',
+            '${visible.length} songs - ${folderLabel(_folder)} - ${_sort.name}',
             style: theme.textTheme.bodySmall,
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            itemCount: _tracks.length,
-            itemBuilder: (context, index) {
-              final track = _tracks[index];
-              return ListTile(
-                leading: Icon(
-                  track.id == _playingId ? Icons.graphic_eq : Icons.audiotrack,
+          child: visible.isEmpty
+              ? Center(child: Text('No songs match "$_query".'))
+              : ListView.builder(
+                  itemCount: visible.length,
+                  itemBuilder: (context, index) {
+                    final track = visible[index];
+                    return ListTile(
+                      leading: track.id == _playingId
+                          ? const Icon(Icons.graphic_eq)
+                          : AlbumArt(id: track.id, albumId: track.albumId),
+                      title: Text(track.title),
+                      subtitle: Text(
+                        '${track.artistLabel} - ${track.albumLabel}'
+                        '${track.year > 0 ? ' (${track.year})' : ''}',
+                      ),
+                      trailing: Text(formatDuration(track.duration)),
+                      onTap: () => _play(visible, index),
+                    );
+                  },
                 ),
-                title: Text(track.title),
-                subtitle: Text('${track.artist} - ${track.album}'),
-                trailing: Text(formatDuration(track.duration)),
-                onTap: () => _play(_tracks, index),
-              );
-            },
-          ),
         ),
       ],
     );
@@ -327,7 +365,14 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                 child: Column(
                   children: [
                     const Spacer(),
-                    const Icon(Icons.album, size: 120),
+                    if (item == null)
+                      const Icon(Icons.album, size: 120)
+                    else
+                      AlbumArt(
+                        id: item.id,
+                        albumId: item.extras?['albumId'] as String? ?? '',
+                        size: 200,
+                      ),
                     const SizedBox(height: 24),
                     Text(
                       item?.title ?? 'Nothing playing',
