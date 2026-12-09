@@ -34,4 +34,29 @@ void main() {
       MediaAction.pause,
     ]);
   });
+
+  test('repeat mode cycles off, all, one and back to off', () {
+    expect(
+      nextRepeatMode(AudioServiceRepeatMode.none),
+      AudioServiceRepeatMode.all,
+    );
+    expect(
+      nextRepeatMode(AudioServiceRepeatMode.all),
+      AudioServiceRepeatMode.one,
+    );
+    expect(
+      nextRepeatMode(AudioServiceRepeatMode.one),
+      AudioServiceRepeatMode.none,
+    );
+  });
+
+  test('repeat modes map to and from just_audio loop modes', () {
+    for (final mode in [
+      AudioServiceRepeatMode.none,
+      AudioServiceRepeatMode.all,
+      AudioServiceRepeatMode.one,
+    ]) {
+      expect(repeatModeFor(loopModeFor(mode)), mode);
+    }
+  });
 }

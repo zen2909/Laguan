@@ -441,12 +441,54 @@ class NowPlayingPage extends StatefulWidget {
 
 class _NowPlayingPageState extends State<NowPlayingPage> {
   double? _dragMs;
+  Timer? _sleepTimer;
+  DateTime? _sleepAt;
+
+  @override
+  void dispose() {
+    _sleepTimer?.cancel();
+    super.dispose();
+  }
+
+  void _setSleepTimer(int minutes) {
+    _sleepTimer?.cancel();
+    if (minutes == 0) {
+      setState(() => _sleepAt = null);
+      return;
+    }
+    final duration = Duration(minutes: minutes);
+    setState(() => _sleepAt = DateTime.now().add(duration));
+    _sleepTimer = Timer(duration, () {
+      widget.player.pause();
+      if (mounted) setState(() => _sleepAt = null);
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Sleep timer set for $minutes minutes')),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Now playing')),
+      appBar: AppBar(
+        title: const Text('Now playing'),
+        actions: [
+          PopupMenuButton<int>(
+            tooltip: 'Sleep timer',
+            icon: Icon(
+              _sleepAt == null ? Icons.bedtime_outlined : Icons.bedtime,
+            ),
+            onSelected: _setSleepTimer,
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 0, child: Text('Off')),
+              PopupMenuItem(value: 15, child: Text('15 minutes')),
+              PopupMenuItem(value: 30, child: Text('30 minutes')),
+              PopupMenuItem(value: 60, child: Text('60 minutes')),
+            ],
+          ),
+        ],
+      ),
       body: StreamBuilder<MediaItem?>(
         stream: widget.player.mediaItemStream,
         builder: (context, itemSnapshot) {
@@ -454,7 +496,10 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
           return StreamBuilder<PlaybackState>(
             stream: widget.player.playbackState,
             builder: (context, stateSnapshot) {
-              final playing = stateSnapshot.data?.playing ?? false;
+              final state = stateSnapshot.data;
+              final playing = state?.playing ?? false;
+              final shuffle = state?.shuffleMode == AudioServiceShuffleMode.all;
+              final repeat = state?.repeatMode ?? AudioServiceRepeatMode.none;
               return Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(
@@ -486,6 +531,17 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         IconButton(
+                          iconSize: 28,
+                          tooltip: 'Shuffle',
+                          color: shuffle ? theme.colorScheme.primary : null,
+                          onPressed: () => widget.player.setShuffleMode(
+                            shuffle
+                                ? AudioServiceShuffleMode.none
+                                : AudioServiceShuffleMode.all,
+                          ),
+                          icon: const Icon(Icons.shuffle),
+                        ),
+                        IconButton(
                           iconSize: 40,
                           tooltip: 'Previous',
                           onPressed: widget.player.hasPrevious
@@ -512,6 +568,21 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                               ? widget.player.skipToNext
                               : null,
                           icon: const Icon(Icons.skip_next),
+                        ),
+                        IconButton(
+                          iconSize: 28,
+                          tooltip: 'Repeat',
+                          color: repeat == AudioServiceRepeatMode.none
+                              ? null
+                              : theme.colorScheme.primary,
+                          onPressed: () => widget.player.setRepeatMode(
+                            nextRepeatMode(repeat),
+                          ),
+                          icon: Icon(
+                            repeat == AudioServiceRepeatMode.one
+                                ? Icons.repeat_one
+                                : Icons.repeat,
+                          ),
                         ),
                       ],
                     ),

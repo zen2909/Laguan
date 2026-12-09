@@ -23,6 +23,26 @@ List<MediaControl> playbackControls({
   if (hasNext) MediaControl.skipToNext,
 ];
 
+LoopMode loopModeFor(AudioServiceRepeatMode mode) => switch (mode) {
+  AudioServiceRepeatMode.one => LoopMode.one,
+  AudioServiceRepeatMode.all => LoopMode.all,
+  _ => LoopMode.off,
+};
+
+AudioServiceRepeatMode repeatModeFor(LoopMode mode) => switch (mode) {
+  LoopMode.one => AudioServiceRepeatMode.one,
+  LoopMode.all => AudioServiceRepeatMode.all,
+  LoopMode.off => AudioServiceRepeatMode.none,
+};
+
+/// Toggle order for the repeat button: off, all, one, off.
+AudioServiceRepeatMode nextRepeatMode(AudioServiceRepeatMode mode) =>
+    switch (mode) {
+      AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
+      AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
+      _ => AudioServiceRepeatMode.none,
+    };
+
 /// Owns the single audio player. UI and platform callbacks only talk to this.
 class PlayerHandler extends BaseAudioHandler {
   // Lazy so widget tests can build a subclass without the audio plugin.
@@ -83,6 +103,23 @@ class PlayerHandler extends BaseAudioHandler {
   @override
   Future<void> skipToPrevious() => _player.seekToPrevious();
 
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    await _player.setLoopMode(loopModeFor(repeatMode));
+    _publishState();
+  }
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
+    await _player.setShuffleModeEnabled(
+      shuffleMode != AudioServiceShuffleMode.none,
+    );
+    _publishState();
+  }
+
+  void _publishState() =>
+      playbackState.add(_toPlaybackState(_player.playbackEvent));
+
   PlaybackState _toPlaybackState(PlaybackEvent event) {
     final controls = playbackControls(
       playing: _player.playing,
@@ -95,6 +132,10 @@ class PlayerHandler extends BaseAudioHandler {
       androidCompactActionIndices: [
         for (var i = 0; i < controls.length; i++) i,
       ],
+      shuffleMode: _player.shuffleModeEnabled
+          ? AudioServiceShuffleMode.all
+          : AudioServiceShuffleMode.none,
+      repeatMode: repeatModeFor(_player.loopMode),
       processingState: switch (_player.processingState) {
         ProcessingState.idle => AudioProcessingState.idle,
         ProcessingState.loading => AudioProcessingState.loading,
