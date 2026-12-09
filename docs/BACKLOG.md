@@ -33,10 +33,10 @@ Issue-sized tasks derived from [PRD.md](../PRD.md). When `gh` is installed and a
 - [ ] FR-03 Metadata and artwork: embedded tags, folder fallback
   - [x] Year, track number and folder path from MediaStore
   - [ ] Album art in the list and Now Playing, cached per track (needs a tagged test file)
-- [ ] FR-04 Search, filter, sort
+- [x] FR-04 Search, filter, sort
   - [x] Search title/artist/album, sort title/artist/album/year
-  - [ ] Filter by year and folder
-  - [ ] 10.000 track target measured under 200 ms
+  - [x] Filter by year and folder
+  - [x] 10.000 track target measured under 200 ms
 - [ ] FR-05 Playback: queue, shuffle, repeat, seek, gapless, sleep timer
   - [x] Queue with next, previous and seek
   - [ ] Shuffle and repeat

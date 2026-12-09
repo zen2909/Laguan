@@ -108,4 +108,57 @@ void main() {
     expect(ids(TrackSort.album), ['2', '1', '3']);
     expect(ids(TrackSort.year), ['2', '1', '3']);
   });
+
+  test('refineTracks filters by year and folder', () {
+    final tracks = [
+      track(
+        '1',
+        title: 'A',
+        year: 1999,
+        path: '/storage/emulated/0/Music/a.mp3',
+      ),
+      track(
+        '2',
+        title: 'B',
+        year: 2005,
+        path: '/storage/emulated/0/Download/b.mp3',
+      ),
+      track(
+        '3',
+        title: 'C',
+        year: 1999,
+        path: '/storage/emulated/0/Download/c.mp3',
+      ),
+    ];
+
+    expect(refineTracks(tracks, year: 1999).map((t) => t.id), ['1', '3']);
+    expect(refineTracks(tracks, folder: 'Download').map((t) => t.id), [
+      '2',
+      '3',
+    ]);
+    expect(
+      refineTracks(tracks, year: 1999, folder: 'Download').map((t) => t.id),
+      ['3'],
+    );
+  });
+
+  test('refineTracks stays under the 200 ms target for 10.000 tracks', () {
+    final tracks = [
+      for (var i = 0; i < 10000; i++)
+        track(
+          '$i',
+          title: i.isEven ? 'Song $i' : 'Track $i',
+          artist: 'Artist ${i % 50}',
+          album: 'Album ${i % 200}',
+          year: 1980 + i % 40,
+        ),
+    ];
+
+    final watch = Stopwatch()..start();
+    final result = refineTracks(tracks, query: 'song', sort: TrackSort.artist);
+    watch.stop();
+
+    expect(result.length, 5000);
+    expect(watch.elapsedMilliseconds, lessThan(200));
+  });
 }

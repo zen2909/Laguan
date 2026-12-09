@@ -77,6 +77,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   String? _folder;
   String _query = '';
   TrackSort _sort = TrackSort.title;
+  int? _year;
+  String? _folderFilter;
   bool _loading = true;
   String? _playingId;
   StreamSubscription<MediaItem?>? _currentItem;
@@ -159,6 +161,88 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     await _load();
   }
 
+  /// FR-04: narrow the list by tag year or containing folder.
+  Future<void> _showFilters() async {
+    var year = _year ?? 0;
+    var folder = _folderFilter ?? '';
+    final years = {
+      for (final track in _tracks)
+        if (track.year > 0) track.year,
+    }.toList()..sort();
+    final folders = {
+      for (final track in _tracks)
+        if (folderName(track.path).isNotEmpty) folderName(track.path),
+    }.toList()..sort();
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final theme = Theme.of(context);
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Filter', style: theme.textTheme.titleLarge),
+                const SizedBox(height: 12),
+                Text('Year', style: theme.textTheme.labelLarge),
+                DropdownButton<int>(
+                  isExpanded: true,
+                  value: year,
+                  items: [
+                    const DropdownMenuItem(value: 0, child: Text('All years')),
+                    for (final value in years)
+                      DropdownMenuItem(value: value, child: Text('$value')),
+                  ],
+                  onChanged: (value) => setSheetState(() => year = value ?? 0),
+                ),
+                const SizedBox(height: 8),
+                Text('Folder', style: theme.textTheme.labelLarge),
+                DropdownButton<String>(
+                  isExpanded: true,
+                  value: folder,
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('All folders'),
+                    ),
+                    for (final value in folders)
+                      DropdownMenuItem(value: value, child: Text(value)),
+                  ],
+                  onChanged: (value) =>
+                      setSheetState(() => folder = value ?? ''),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: () => setSheetState(() {
+                        year = 0;
+                        folder = '';
+                      }),
+                      child: const Text('Reset'),
+                    ),
+                    const Spacer(),
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      child: const Text('Apply'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (applied != true || !mounted) return;
+    setState(() {
+      _year = year == 0 ? null : year;
+      _folderFilter = folder.isEmpty ? null : folder;
+    });
+  }
+
   Future<void> _play(List<Track> tracks, int index) async {
     try {
       await widget.player.playQueue([
@@ -210,6 +294,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                   ),
                 ),
             ],
+          ),
+          IconButton(
+            tooltip: 'Filter',
+            icon: const Icon(Icons.filter_list),
+            onPressed: _showFilters,
           ),
           PopupMenuButton<String>(
             tooltip: 'Music folder',
@@ -284,7 +373,13 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         ),
       );
     }
-    final visible = refineTracks(_tracks, query: _query, sort: _sort);
+    final visible = refineTracks(
+      _tracks,
+      query: _query,
+      sort: _sort,
+      year: _year,
+      folder: _folderFilter,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

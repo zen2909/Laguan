@@ -67,33 +67,46 @@ List<Track> refineTracks(
   List<Track> tracks, {
   String query = '',
   TrackSort sort = TrackSort.title,
+  int? year,
+  String? folder,
 }) {
   final needle = query.trim().toLowerCase();
-  final matches = needle.isEmpty
-      ? [...tracks]
-      : [
-          for (final track in tracks)
-            if (track.title.toLowerCase().contains(needle) ||
-                track.artistLabel.toLowerCase().contains(needle) ||
-                track.albumLabel.toLowerCase().contains(needle))
-              track,
-        ];
-  int compare(Track a, Track b) => switch (sort) {
-    TrackSort.title => _compareText(a.title, b.title),
-    TrackSort.artist => _compareText(a.artistLabel, b.artistLabel),
-    TrackSort.album => _compareText(a.albumLabel, b.albumLabel),
-    TrackSort.year => a.year.compareTo(b.year),
-  };
-  matches.sort((a, b) {
-    final order = compare(a, b);
+  final matches = <Track>[
+    for (final track in tracks)
+      if ((needle.isEmpty || _matches(track, needle)) &&
+          (year == null || track.year == year) &&
+          (folder == null || folderName(track.path) == folder))
+        track,
+  ];
+  // Precompute keys once: lowercasing inside the comparator allocates per compare.
+  final keyed = [
+    for (final track in matches)
+      (
+        key: _sortKey(track, sort),
+        title: track.title.toLowerCase(),
+        track: track,
+      ),
+  ];
+  keyed.sort((a, b) {
+    final order = a.key.compareTo(b.key);
     // Title breaks ties so the list stays stable while scrolling.
-    return order != 0 ? order : _compareText(a.title, b.title);
+    return order != 0 ? order : a.title.compareTo(b.title);
   });
-  return matches;
+  return [for (final item in keyed) item.track];
 }
 
-int _compareText(String a, String b) =>
-    a.toLowerCase().compareTo(b.toLowerCase());
+bool _matches(Track track, String needle) =>
+    track.title.toLowerCase().contains(needle) ||
+    track.artistLabel.toLowerCase().contains(needle) ||
+    track.albumLabel.toLowerCase().contains(needle);
+
+String _sortKey(Track track, TrackSort sort) => switch (sort) {
+  TrackSort.title => track.title.toLowerCase(),
+  TrackSort.artist => track.artistLabel.toLowerCase(),
+  TrackSort.album => track.albumLabel.toLowerCase(),
+  // Zero padding keeps years in order when compared as text.
+  TrackSort.year => track.year.toString().padLeft(6, '0'),
+};
 
 enum LibraryPermission { granted, denied, permanentlyDenied }
 
