@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
@@ -87,6 +88,7 @@ class PlayerHandler extends BaseAudioHandler {
   List<QueueEntry> _entries = const [];
   SharedPreferences? _prefs;
   bool _restoring = false;
+  bool _queueDirty = false;
 
   static const _queueKey = 'queue';
   static const _indexKey = 'queueIndex';
@@ -118,6 +120,7 @@ class PlayerHandler extends BaseAudioHandler {
   /// Replaces the queue and starts playing at [index].
   Future<void> playQueue(List<QueueEntry> entries, {int index = 0}) async {
     _entries = entries;
+    _queueDirty = true;
     queue.add([for (final entry in entries) entry.item]);
     await _player.setAudioSources([
       for (final entry in entries) AudioSource.uri(entry.uri, tag: entry.item),
@@ -144,12 +147,22 @@ class PlayerHandler extends BaseAudioHandler {
   Future<void> _save() async {
     if (_entries.isEmpty || _restoring) return;
     final prefs = await _settings();
-    await prefs.setString(
-      _queueKey,
-      jsonEncode([for (final entry in _entries) queueEntryToJson(entry)]),
-    );
-    await prefs.setInt(_indexKey, _player.currentIndex ?? 0);
-    await prefs.setInt(_positionKey, _player.position.inMilliseconds);
+    try {
+      // The queue only changes between tracks, so the big string is written
+      // once instead of on every five second checkpoint.
+      if (_queueDirty) {
+        await prefs.setString(
+          _queueKey,
+          jsonEncode([for (final entry in _entries) queueEntryToJson(entry)]),
+        );
+        _queueDirty = false;
+      }
+      await prefs.setInt(_indexKey, _player.currentIndex ?? 0);
+      await prefs.setInt(_positionKey, _player.position.inMilliseconds);
+    } catch (error) {
+      log('queue checkpoint failed: $error', name: 'laguan');
+      _queueDirty = true;
+    }
   }
 
   /// Puts the last queue back in a paused state after a cold start.
@@ -174,6 +187,7 @@ class PlayerHandler extends BaseAudioHandler {
         .toInt();
     _restoring = true;
     _entries = entries;
+    _queueDirty = false;
     queue.add([for (final entry in entries) entry.item]);
     try {
       await _player.setAudioSources(
@@ -186,20 +200,23 @@ class PlayerHandler extends BaseAudioHandler {
           milliseconds: prefs.getInt(_positionKey) ?? 0,
         ),
       );
-      mediaItem.add(entries[index].item);
       _publishState();
     } catch (error) {
-      // The saved files may be gone; start clean instead of failing every launch.
-      _entries = const [];
-      queue.add(const []);
-      await prefs.remove(_queueKey);
+      // One unreadable file must not erase the queue for the next launch.
+      log('queue restore failed: $error', name: 'laguan');
     } finally {
       _restoring = false;
+      mediaItem.add(entries[index].item);
     }
   }
 
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() {
+    if (_player.audioSource == null && _entries.isNotEmpty) {
+      return playQueue(_entries, index: _player.currentIndex ?? 0);
+    }
+    return _player.play();
+  }
 
   @override
   Future<void> pause() async {

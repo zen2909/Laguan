@@ -45,7 +45,7 @@ Issue-sized tasks derived from [PRD.md](../PRD.md). When `gh` is installed and a
   - [x] Queue and position restored after the app is killed
 - [ ] FR-06 Background, lock screen, Bluetooth, audio focus
   - [x] Foreground service, media notification, stop on task removal
-  - [ ] 60 minutes screen off, Bluetooth disconnect, incoming call on device
+  - [ ] 60 minutes screen off (60 s smoke passed), Bluetooth disconnect, incoming call on device
 - [ ] FR-07 Playlists and favorites
 - [ ] FR-08 M3U import/export
 - [ ] FR-13 Backup and restore
