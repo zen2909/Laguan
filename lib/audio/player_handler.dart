@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// A playable entry: where the bytes come from plus what the UI and the
 /// notification show.
@@ -10,6 +12,40 @@ class QueueEntry {
 
   final Uri uri;
   final MediaItem item;
+}
+
+/// Saves the fields the mini player and notification need after a cold start.
+Map<String, Object?> queueEntryToJson(QueueEntry entry) => {
+  'uri': entry.uri.toString(),
+  'id': entry.item.id,
+  'title': entry.item.title,
+  'artist': entry.item.artist,
+  'album': entry.item.album,
+  'durationMs': entry.item.duration?.inMilliseconds,
+  'albumId': entry.item.extras?['albumId'],
+};
+
+/// Returns null for a saved entry that cannot be played back.
+QueueEntry? queueEntryFromJson(Object? json) {
+  if (json is! Map) return null;
+  final rawUri = json['uri'];
+  final id = json['id'] as String?;
+  if (rawUri is! String || rawUri.isEmpty || id == null) return null;
+  final uri = Uri.tryParse(rawUri);
+  if (uri == null) return null;
+  return QueueEntry(
+    uri: uri,
+    item: MediaItem(
+      id: id,
+      title: json['title'] as String? ?? '',
+      artist: json['artist'] as String? ?? '',
+      album: json['album'] as String? ?? '',
+      duration: Duration(
+        milliseconds: (json['durationMs'] as num?)?.toInt() ?? 0,
+      ),
+      extras: {'albumId': json['albumId'] as String? ?? ''},
+    ),
+  );
 }
 
 /// Controls offered for a given playback position.
@@ -49,6 +85,12 @@ class PlayerHandler extends BaseAudioHandler {
   // Corrupt tracks skip to the next one instead of stopping the queue.
   late final AudioPlayer _player = AudioPlayer(maxSkipsOnError: 3);
   List<QueueEntry> _entries = const [];
+  SharedPreferences? _prefs;
+  bool _restoring = false;
+
+  static const _queueKey = 'queue';
+  static const _indexKey = 'queueIndex';
+  static const _positionKey = 'queuePositionMs';
 
   PlayerHandler() {
     _player.playbackEventStream.map(_toPlaybackState).pipe(playbackState);
@@ -58,6 +100,12 @@ class PlayerHandler extends BaseAudioHandler {
     _player.currentIndexStream.listen((index) {
       if (index == null || index >= _entries.length) return;
       mediaItem.add(_entries[index].item);
+      unawaited(_save());
+    });
+    // A killed process never gets a last callback, so checkpoint while playing.
+    // The timer lives as long as the process, so there is nothing to cancel.
+    Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_player.playing) unawaited(_save());
     });
   }
 
@@ -74,6 +122,7 @@ class PlayerHandler extends BaseAudioHandler {
     await _player.setAudioSources([
       for (final entry in entries) AudioSource.uri(entry.uri, tag: entry.item),
     ], initialIndex: index);
+    unawaited(_save());
     // play() completes only when playback stops, so do not block the caller.
     unawaited(play());
   }
@@ -84,18 +133,85 @@ class PlayerHandler extends BaseAudioHandler {
   /// Swiping the app from recents stops playback and removes the notification.
   @override
   Future<void> onTaskRemoved() async {
+    await _save();
     await _player.stop();
     await super.onTaskRemoved();
+  }
+
+  Future<SharedPreferences> _settings() async =>
+      _prefs ??= await SharedPreferences.getInstance();
+
+  Future<void> _save() async {
+    if (_entries.isEmpty || _restoring) return;
+    final prefs = await _settings();
+    await prefs.setString(
+      _queueKey,
+      jsonEncode([for (final entry in _entries) queueEntryToJson(entry)]),
+    );
+    await prefs.setInt(_indexKey, _player.currentIndex ?? 0);
+    await prefs.setInt(_positionKey, _player.position.inMilliseconds);
+  }
+
+  /// Puts the last queue back in a paused state after a cold start.
+  Future<void> restore() async {
+    final prefs = await _settings();
+    final raw = prefs.getString(_queueKey);
+    if (raw == null) return;
+    final Object? saved;
+    try {
+      saved = jsonDecode(raw);
+    } on FormatException {
+      // A corrupt checkpoint must not stop the app from starting.
+      return;
+    }
+    if (saved is! List) return;
+    final entries = <QueueEntry>[
+      for (final json in saved) ?queueEntryFromJson(json),
+    ];
+    if (entries.isEmpty) return;
+    final index = (prefs.getInt(_indexKey) ?? 0)
+        .clamp(0, entries.length - 1)
+        .toInt();
+    _restoring = true;
+    _entries = entries;
+    queue.add([for (final entry in entries) entry.item]);
+    try {
+      await _player.setAudioSources(
+        [
+          for (final entry in entries)
+            AudioSource.uri(entry.uri, tag: entry.item),
+        ],
+        initialIndex: index,
+        initialPosition: Duration(
+          milliseconds: prefs.getInt(_positionKey) ?? 0,
+        ),
+      );
+      mediaItem.add(entries[index].item);
+      _publishState();
+    } catch (error) {
+      // The saved files may be gone; start clean instead of failing every launch.
+      _entries = const [];
+      queue.add(const []);
+      await prefs.remove(_queueKey);
+    } finally {
+      _restoring = false;
+    }
   }
 
   @override
   Future<void> play() => _player.play();
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() async {
+    await _player.pause();
+    await _save();
+  }
 
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) async {
+    await _player.seek(position);
+    unawaited(_save());
+  }
 
   @override
   Future<void> skipToNext() => _player.seekToNext();

@@ -39,10 +39,10 @@ Issue-sized tasks derived from [PRD.md](../PRD.md). When `gh` is installed and a
   - [x] 10.000 track target measured under 200 ms
 - [ ] FR-05 Playback: queue, shuffle, repeat, seek, gapless, sleep timer
   - [x] Queue with next, previous and seek
-  - [ ] Shuffle and repeat
+  - [x] Shuffle and repeat
   - [ ] Gapless
-  - [ ] Sleep timer
-  - [ ] Queue and position restored after the app is killed
+  - [x] Sleep timer
+  - [x] Queue and position restored after the app is killed
 - [ ] FR-06 Background, lock screen, Bluetooth, audio focus
   - [x] Foreground service, media notification, stop on task removal
   - [ ] 60 minutes screen off, Bluetooth disconnect, incoming call on device

@@ -30,6 +30,7 @@ Future<void> main() async {
       androidNotificationOngoing: true,
     ),
   );
+  await playerHandler.restore();
   runApp(LaguanApp(player: playerHandler));
 }
 
@@ -424,7 +425,79 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                   },
                 ),
         ),
+        MiniPlayer(player: widget.player),
       ],
+    );
+  }
+}
+
+/// Bottom bar with the current or restored track.
+class MiniPlayer extends StatelessWidget {
+  const MiniPlayer({super.key, required this.player});
+
+  final PlayerHandler player;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return StreamBuilder<MediaItem?>(
+      stream: player.mediaItemStream,
+      builder: (context, snapshot) {
+        final item = snapshot.data;
+        if (item == null) return const SizedBox.shrink();
+        return Material(
+          color: theme.colorScheme.surfaceContainerHigh,
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => NowPlayingPage(player: player),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                children: [
+                  AlbumArt(
+                    id: item.id,
+                    albumId: item.extras?['albumId'] as String? ?? '',
+                    size: 40,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          '${item.artist} - ${item.album}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  StreamBuilder<PlaybackState>(
+                    stream: player.playbackState,
+                    builder: (context, stateSnapshot) {
+                      final playing = stateSnapshot.data?.playing ?? false;
+                      return IconButton(
+                        tooltip: playing ? 'Pause' : 'Play',
+                        onPressed: playing ? player.pause : player.play,
+                        icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
